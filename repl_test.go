@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -113,36 +115,17 @@ func runSubprocess(t *testing.T, testName, stdin string) (string, int) {
 	return string(out), exitCode
 }
 
-func TestCliCommands(t *testing.T) {
-	expected := []string{"exit", "help"}
-
-	if len(cliCommands) != len(expected) {
-		t.Fatalf("got %d commands, want %d", len(cliCommands), len(expected))
-	}
-
-	for _, key := range expected {
-		t.Run(key, func(t *testing.T) {
-			command, ok := cliCommands[key]
-			if !ok {
-				t.Fatalf("command %q is not registered", key)
-			}
-			if command.name != key {
-				t.Errorf("map key %q has name %q", key, command.name)
-			}
-			if command.description == "" {
-				t.Errorf("command %q has empty description", key)
-			}
-			if command.callback == nil {
-				t.Errorf("command %q has nil callback", key)
-			}
-		})
-	}
-}
-
 func TestCommandHelp(t *testing.T) {
+	config := &Config{
+		commands: map[string]cliCommand{
+			"catch":   {name: "catch", description: "Catch a Pokemon"},
+			"inspect": {name: "inspect", description: "Inspect a Pokemon"},
+		},
+	}
+
 	var err error
 	out := captureStdout(t, func() {
-		err = commandHelp()
+		err = commandHelp(config)
 	})
 
 	if err != nil {
@@ -152,8 +135,8 @@ func TestCommandHelp(t *testing.T) {
 	expected := []string{
 		"Welcome to the Pokedex!",
 		"Usage:",
-		"\nexit: Exit the Pokedex\n",
-		"\nhelp: Displays a help message\n",
+		"\ncatch: Catch a Pokemon\n",
+		"\ninspect: Inspect a Pokemon\n",
 	}
 	for _, want := range expected {
 		if !strings.Contains(out, want) {
@@ -164,7 +147,7 @@ func TestCommandHelp(t *testing.T) {
 
 func TestCommandExit(t *testing.T) {
 	if os.Getenv("POKEDEX_SUBPROCESS") == "1" {
-		commandExit()
+		commandExit(&Config{})
 		return
 	}
 
@@ -181,7 +164,7 @@ func TestCommandExit(t *testing.T) {
 
 func TestStartRepl(t *testing.T) {
 	if os.Getenv("POKEDEX_SUBPROCESS") == "1" {
-		startRepl()
+		main()
 		return
 	}
 
@@ -233,6 +216,67 @@ func TestStartRepl(t *testing.T) {
 				if !strings.Contains(out, want) {
 					t.Errorf("input: %q\noutput missing %q\n got: %q", c.input, want, out)
 				}
+			}
+		})
+	}
+}
+
+func TestStartReplCustomConfig(t *testing.T) {
+	if os.Getenv("POKEDEX_SUBPROCESS") == "1" {
+		config := &Config{}
+		config.commands = map[string]cliCommand{
+			"fail": {
+				name: "fail",
+				callback: func(c *Config) error {
+					return errors.New("something went wrong")
+				},
+			},
+			"check": {
+				name: "check",
+				callback: func(c *Config) error {
+					if c == config {
+						fmt.Println("same config")
+					}
+					return nil
+				},
+			},
+			"exit": {name: "exit", callback: commandExit},
+		}
+		startRepl(config)
+		return
+	}
+
+	cases := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "callback error is printed",
+			input:    "fail\nexit\n",
+			expected: "Pokedex > something went wrong\n",
+		},
+		{
+			name:     "callback receives the same config",
+			input:    "check\nexit\n",
+			expected: "Pokedex > same config\n",
+		},
+		{
+			name:     "commands outside config are unknown",
+			input:    "help\nexit\n",
+			expected: "Pokedex > Unknown command\n",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out, exitCode := runSubprocess(t, "TestStartReplCustomConfig", c.input)
+
+			if exitCode != 0 {
+				t.Errorf("input: %q\ngot exit code %d, want 0", c.input, exitCode)
+			}
+			if !strings.Contains(out, c.expected) {
+				t.Errorf("input: %q\noutput missing %q\n got: %q", c.input, c.expected, out)
 			}
 		})
 	}
