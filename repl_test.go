@@ -1,6 +1,14 @@
 package main
 
-import "testing"
+import (
+	"context"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestCleanInput(t *testing.T) {
 	cases := []struct {
@@ -53,6 +61,177 @@ func TestCleanInput(t *testing.T) {
 				if actual[i] != c.expected[i] {
 					t.Errorf("input: %q\nword %d: got %q, want %q\n got: %q\nwant: %q",
 						c.input, i, actual[i], c.expected[i], actual, c.expected)
+				}
+			}
+		})
+	}
+}
+
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+
+	original := os.Stdout
+	os.Stdout = w
+	defer func() { os.Stdout = original }()
+
+	fn()
+
+	w.Close()
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("reading stdout: %v", err)
+	}
+	return string(out)
+}
+
+func runSubprocess(t *testing.T, testName, stdin string) (string, int) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+testName+"$")
+	cmd.Env = append(os.Environ(), "POKEDEX_SUBPROCESS=1")
+	cmd.Stdin = strings.NewReader(stdin)
+
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		t.Fatalf("subprocess timed out\noutput: %q", out)
+	}
+
+	exitCode := 0
+	if exitErr, ok := err.(*exec.ExitError); ok {
+		exitCode = exitErr.ExitCode()
+	} else if err != nil {
+		t.Fatalf("running subprocess: %v", err)
+	}
+	return string(out), exitCode
+}
+
+func TestCliCommands(t *testing.T) {
+	expected := []string{"exit", "help"}
+
+	if len(cliCommands) != len(expected) {
+		t.Fatalf("got %d commands, want %d", len(cliCommands), len(expected))
+	}
+
+	for _, key := range expected {
+		t.Run(key, func(t *testing.T) {
+			command, ok := cliCommands[key]
+			if !ok {
+				t.Fatalf("command %q is not registered", key)
+			}
+			if command.name != key {
+				t.Errorf("map key %q has name %q", key, command.name)
+			}
+			if command.description == "" {
+				t.Errorf("command %q has empty description", key)
+			}
+			if command.callback == nil {
+				t.Errorf("command %q has nil callback", key)
+			}
+		})
+	}
+}
+
+func TestCommandHelp(t *testing.T) {
+	var err error
+	out := captureStdout(t, func() {
+		err = commandHelp()
+	})
+
+	if err != nil {
+		t.Fatalf("got error %v, want nil", err)
+	}
+
+	expected := []string{
+		"Welcome to the Pokedex!",
+		"Usage:",
+		"\nexit: Exit the Pokedex\n",
+		"\nhelp: Displays a help message\n",
+	}
+	for _, want := range expected {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q\n got: %q", want, out)
+		}
+	}
+}
+
+func TestCommandExit(t *testing.T) {
+	if os.Getenv("POKEDEX_SUBPROCESS") == "1" {
+		commandExit()
+		return
+	}
+
+	out, exitCode := runSubprocess(t, "TestCommandExit", "")
+
+	if exitCode != 0 {
+		t.Errorf("got exit code %d, want 0", exitCode)
+	}
+	want := "Closing the Pokedex... Goodbye!"
+	if !strings.Contains(out, want) {
+		t.Errorf("output missing %q\n got: %q", want, out)
+	}
+}
+
+func TestStartRepl(t *testing.T) {
+	if os.Getenv("POKEDEX_SUBPROCESS") == "1" {
+		startRepl()
+		return
+	}
+
+	cases := []struct {
+		name     string
+		input    string
+		expected []string
+	}{
+		{
+			name:     "exit command",
+			input:    "exit\n",
+			expected: []string{"Pokedex > ", "Closing the Pokedex... Goodbye!"},
+		},
+		{
+			name:     "help command",
+			input:    "help\nexit\n",
+			expected: []string{"Welcome to the Pokedex!", "\nhelp: Displays a help message\n"},
+		},
+		{
+			name:     "unknown command",
+			input:    "pikachu\nexit\n",
+			expected: []string{"Unknown command"},
+		},
+		{
+			name:     "uppercase and extra spaces",
+			input:    "   HELP   \nexit\n",
+			expected: []string{"Welcome to the Pokedex!"},
+		},
+		{
+			name:     "only first word is used",
+			input:    "help me please\nexit\n",
+			expected: []string{"Welcome to the Pokedex!"},
+		},
+		{
+			name:     "empty lines are skipped",
+			input:    "\n   \nexit\n",
+			expected: []string{"Pokedex > Pokedex > Pokedex > Closing"},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out, exitCode := runSubprocess(t, "TestStartRepl", c.input)
+
+			if exitCode != 0 {
+				t.Errorf("input: %q\ngot exit code %d, want 0", c.input, exitCode)
+			}
+			for _, want := range c.expected {
+				if !strings.Contains(out, want) {
+					t.Errorf("input: %q\noutput missing %q\n got: %q", c.input, want, out)
 				}
 			}
 		})
