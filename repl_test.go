@@ -117,7 +117,7 @@ func runSubprocess(t *testing.T, testName, stdin string) (string, int) {
 
 func TestCommandHelp(t *testing.T) {
 	config := &Config{
-		commands: map[string]cliCommand{
+		commands: map[string]Command{
 			"catch":   {name: "catch", description: "Catch a Pokemon"},
 			"inspect": {name: "inspect", description: "Inspect a Pokemon"},
 		},
@@ -224,7 +224,7 @@ func TestStartRepl(t *testing.T) {
 func TestStartReplCustomConfig(t *testing.T) {
 	if os.Getenv("POKEDEX_SUBPROCESS") == "1" {
 		config := &Config{}
-		config.commands = map[string]cliCommand{
+		config.commands = map[string]Command{
 			"fail": {
 				name: "fail",
 				callback: func(c *Config) error {
