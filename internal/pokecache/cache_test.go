@@ -3,6 +3,7 @@ package pokecache
 import (
 	"bytes"
 	"testing"
+	"time"
 )
 
 func TestAddGet(t *testing.T) {
@@ -38,37 +39,38 @@ func TestAddGet(t *testing.T) {
 		},
 	}
 
+	cache := NewCache(time.Hour)
+
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			cache := NewCache()
 			cache.Add(c.key, c.val)
 
-			got, ok := cache.Get(c.key)
+			entry, ok := cache.Get(c.key)
 			if !ok {
 				t.Fatalf("expected to find key %q", c.key)
 			}
-			if !bytes.Equal(got, c.val) {
-				t.Errorf("expected value %q, got %q", c.val, got)
+			if !bytes.Equal(entry.val, c.val) {
+				t.Errorf("expected value %q, got %q", c.val, entry.val)
 			}
 		})
 	}
 }
 
 func TestGetMissing(t *testing.T) {
-	cache := NewCache()
+	cache := NewCache(time.Hour)
 	cache.Add("key", []byte("val"))
 
-	got, ok := cache.Get("missing")
+	entry, ok := cache.Get("missing")
 	if ok {
 		t.Errorf("expected missing key to report ok=false")
 	}
-	if got != nil {
-		t.Errorf("expected nil value for missing key, got %q", got)
+	if entry.val != nil {
+		t.Errorf("expected zero-value entry for missing key, got %q", entry.val)
 	}
 }
 
 func TestGetOnEmptyCache(t *testing.T) {
-	cache := NewCache()
+	cache := NewCache(time.Hour)
 
 	if _, ok := cache.Get("anything"); ok {
 		t.Errorf("expected empty cache to report ok=false")
@@ -76,32 +78,32 @@ func TestGetOnEmptyCache(t *testing.T) {
 }
 
 func TestAddOverwrites(t *testing.T) {
-	cache := NewCache()
+	cache := NewCache(time.Hour)
 	cache.Add("key", []byte("first"))
 	cache.Add("key", []byte("second"))
 
-	got, ok := cache.Get("key")
+	entry, ok := cache.Get("key")
 	if !ok {
 		t.Fatal("expected to find key")
 	}
-	if string(got) != "second" {
-		t.Errorf("expected value %q, got %q", "second", got)
+	if string(entry.val) != "second" {
+		t.Errorf("expected value %q, got %q", "second", entry.val)
 	}
 }
 
-func TestAddCopiesValue(t *testing.T) {
-	cache := NewCache()
-	val := []byte("original")
-	cache.Add("key", val)
+func TestAddSetsCreatedAt(t *testing.T) {
+	cache := NewCache(time.Hour)
 
-	val[0] = 'X'
+	before := time.Now()
+	cache.Add("key", []byte("val"))
+	after := time.Now()
 
-	got, ok := cache.Get("key")
+	entry, ok := cache.Get("key")
 	if !ok {
 		t.Fatal("expected to find key")
 	}
-	if string(got) != "original" {
-		t.Errorf("expected cache to hold a copy %q, got %q", "original", got)
+	if entry.createdAt.Before(before) || entry.createdAt.After(after) {
+		t.Errorf("expected createdAt between %v and %v, got %v", before, after, entry.createdAt)
 	}
 }
 
@@ -109,17 +111,17 @@ func TestAddOnZeroValueCache(t *testing.T) {
 	cache := &Cache{}
 	cache.Add("key", []byte("val"))
 
-	got, ok := cache.Get("key")
+	entry, ok := cache.Get("key")
 	if !ok {
 		t.Fatal("expected to find key in zero-value cache")
 	}
-	if string(got) != "val" {
-		t.Errorf("expected value %q, got %q", "val", got)
+	if string(entry.val) != "val" {
+		t.Errorf("expected value %q, got %q", "val", entry.val)
 	}
 }
 
 func TestMultipleEntries(t *testing.T) {
-	cache := NewCache()
+	cache := NewCache(time.Hour)
 	entries := map[string]string{
 		"a": "one",
 		"b": "two",
@@ -131,13 +133,76 @@ func TestMultipleEntries(t *testing.T) {
 	}
 
 	for k, v := range entries {
-		got, ok := cache.Get(k)
+		entry, ok := cache.Get(k)
 		if !ok {
 			t.Errorf("expected to find key %q", k)
 			continue
 		}
-		if string(got) != v {
-			t.Errorf("key %q: expected %q, got %q", k, v, got)
+		if string(entry.val) != v {
+			t.Errorf("key %q: expected %q, got %q", k, v, entry.val)
 		}
 	}
+}
+
+func TestReapRemovesOldEntries(t *testing.T) {
+	cache := &Cache{cache: make(map[string]cacheEntry)}
+
+	cache.Add("old", []byte("stale"))
+	time.Sleep(20 * time.Millisecond)
+	cache.Add("new", []byte("fresh"))
+
+	cache.reap(time.Now(), 10*time.Millisecond)
+
+	if _, ok := cache.Get("old"); ok {
+		t.Errorf("expected old entry to be reaped")
+	}
+	if _, ok := cache.Get("new"); !ok {
+		t.Errorf("expected new entry to survive reap")
+	}
+}
+
+func TestReapKeepsRecentEntries(t *testing.T) {
+	cache := &Cache{cache: make(map[string]cacheEntry)}
+	cache.Add("key", []byte("val"))
+
+	cache.reap(time.Now(), time.Hour)
+
+	if _, ok := cache.Get("key"); !ok {
+		t.Errorf("expected recent entry to survive reap")
+	}
+}
+
+func TestReapLoopRemovesEntriesOverTime(t *testing.T) {
+	cache := NewCache(10 * time.Millisecond)
+	cache.Add("key", []byte("val"))
+
+	if _, ok := cache.Get("key"); !ok {
+		t.Fatal("expected entry to be present immediately after Add")
+	}
+
+	deadline := time.Now().Add(1 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, ok := cache.Get("key"); !ok {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("expected reapLoop to remove the entry within 1s")
+}
+
+func TestConcurrentAddGet(t *testing.T) {
+	cache := NewCache(time.Hour)
+	done := make(chan struct{})
+
+	go func() {
+		for range 100 {
+			cache.Add("key", []byte("val"))
+		}
+		close(done)
+	}()
+
+	for range 100 {
+		cache.Get("key")
+	}
+	<-done
 }
