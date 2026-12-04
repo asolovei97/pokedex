@@ -40,12 +40,12 @@ func (c *Cache) Add(key string, value []byte) {
 	c.cache[key] = entry
 }
 
-func (c *Cache) Get(key string) (cacheEntry, bool) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
+func (c *Cache) Get(key string) ([]byte, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
-	value, ok := c.cache[key]
-	return value, ok
+	val, ok := c.cache[key]
+	return val.val, ok
 }
 
 func (c *Cache) reapLoop(interval time.Duration) {

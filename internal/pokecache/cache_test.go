@@ -45,12 +45,12 @@ func TestAddGet(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			cache.Add(c.key, c.val)
 
-			entry, ok := cache.Get(c.key)
+			val, ok := cache.Get(c.key)
 			if !ok {
 				t.Fatalf("expected to find key %q", c.key)
 			}
-			if !bytes.Equal(entry.val, c.val) {
-				t.Errorf("expected value %q, got %q", c.val, entry.val)
+			if !bytes.Equal(val, c.val) {
+				t.Errorf("expected value %q, got %q", c.val, val)
 			}
 		})
 	}
@@ -60,12 +60,12 @@ func TestGetMissing(t *testing.T) {
 	cache := NewCache(time.Hour)
 	cache.Add("key", []byte("val"))
 
-	entry, ok := cache.Get("missing")
+	val, ok := cache.Get("missing")
 	if ok {
 		t.Errorf("expected missing key to report ok=false")
 	}
-	if entry.val != nil {
-		t.Errorf("expected zero-value entry for missing key, got %q", entry.val)
+	if val != nil {
+		t.Errorf("expected nil value for missing key, got %q", val)
 	}
 }
 
@@ -82,23 +82,23 @@ func TestAddOverwrites(t *testing.T) {
 	cache.Add("key", []byte("first"))
 	cache.Add("key", []byte("second"))
 
-	entry, ok := cache.Get("key")
+	val, ok := cache.Get("key")
 	if !ok {
 		t.Fatal("expected to find key")
 	}
-	if string(entry.val) != "second" {
-		t.Errorf("expected value %q, got %q", "second", entry.val)
+	if string(val) != "second" {
+		t.Errorf("expected value %q, got %q", "second", val)
 	}
 }
 
 func TestAddSetsCreatedAt(t *testing.T) {
-	cache := NewCache(time.Hour)
+	cache := &Cache{cache: make(map[string]cacheEntry)}
 
 	before := time.Now()
 	cache.Add("key", []byte("val"))
 	after := time.Now()
 
-	entry, ok := cache.Get("key")
+	entry, ok := cache.cache["key"]
 	if !ok {
 		t.Fatal("expected to find key")
 	}
@@ -111,12 +111,12 @@ func TestAddOnZeroValueCache(t *testing.T) {
 	cache := &Cache{}
 	cache.Add("key", []byte("val"))
 
-	entry, ok := cache.Get("key")
+	val, ok := cache.Get("key")
 	if !ok {
 		t.Fatal("expected to find key in zero-value cache")
 	}
-	if string(entry.val) != "val" {
-		t.Errorf("expected value %q, got %q", "val", entry.val)
+	if string(val) != "val" {
+		t.Errorf("expected value %q, got %q", "val", val)
 	}
 }
 
@@ -133,13 +133,13 @@ func TestMultipleEntries(t *testing.T) {
 	}
 
 	for k, v := range entries {
-		entry, ok := cache.Get(k)
+		val, ok := cache.Get(k)
 		if !ok {
 			t.Errorf("expected to find key %q", k)
 			continue
 		}
-		if string(entry.val) != v {
-			t.Errorf("key %q: expected %q, got %q", k, v, entry.val)
+		if string(val) != v {
+			t.Errorf("key %q: expected %q, got %q", k, v, val)
 		}
 	}
 }
