@@ -15,10 +15,12 @@ type Config struct {
 	pokeapiClient    pokeapi.Client
 	nextLocationsURL *string
 	prevLocationsURL *string
+	pokedex          map[string]pokeapi.RespPokemon
 }
 
 func main() {
 	config := Config{
+		pokedex: map[string]pokeapi.RespPokemon{},
 		commands: map[string]Command{
 			"help": {
 				name:        "help",
@@ -39,6 +41,11 @@ func main() {
 				name:        "explore",
 				description: "Get the pokemons in the area. E.g explore <area_name>",
 				callback:    commandExplore,
+			},
+			"catch": {
+				name:        "catch",
+				description: "Attempt to catch a pokemon. E.g catch <pokemon_name>",
+				callback:    commandCatch,
 			},
 			"exit": {
 				name:        "exit",
