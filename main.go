@@ -47,6 +47,11 @@ func main() {
 				description: "Attempt to catch a pokemon. E.g catch <pokemon_name>",
 				callback:    commandCatch,
 			},
+			"inspect": {
+				name:        "inspect",
+				description: "Inspect a caught pokemon. E.g inspect <pokemon_name>",
+				callback:    commandInspect,
+			},
 			"exit": {
 				name:        "exit",
 				description: "Exit the Pokedex",
