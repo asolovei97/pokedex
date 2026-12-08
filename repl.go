@@ -28,7 +28,13 @@ func startRepl(config *Config) {
 			fmt.Println("Unknown command")
 			continue
 		}
-		if err := command.callback(config); err != nil {
+
+		arg := ""
+		if len(input) > 1 {
+			arg = input[1]
+		}
+
+		if err := command.callback(config, arg); err != nil {
 			fmt.Println(err)
 		}
 

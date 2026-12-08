@@ -125,7 +125,7 @@ func TestCommandHelp(t *testing.T) {
 
 	var err error
 	out := captureStdout(t, func() {
-		err = commandHelp(config)
+		err = commandHelp(config, "")
 	})
 
 	if err != nil {
@@ -147,7 +147,7 @@ func TestCommandHelp(t *testing.T) {
 
 func TestCommandExit(t *testing.T) {
 	if os.Getenv("POKEDEX_SUBPROCESS") == "1" {
-		commandExit(&Config{})
+		commandExit(&Config{}, "")
 		return
 	}
 
@@ -227,13 +227,13 @@ func TestStartReplCustomConfig(t *testing.T) {
 		config.commands = map[string]Command{
 			"fail": {
 				name: "fail",
-				callback: func(c *Config) error {
+				callback: func(c *Config, _ string) error {
 					return errors.New("something went wrong")
 				},
 			},
 			"check": {
 				name: "check",
-				callback: func(c *Config) error {
+				callback: func(c *Config, _ string) error {
 					if c == config {
 						fmt.Println("same config")
 					}

@@ -7,7 +7,7 @@ import (
 type Command struct {
 	name        string
 	description string
-	callback    func(*Config) error
+	callback    func(c *Config, value string) error
 }
 
 type Config struct {
@@ -34,6 +34,11 @@ func main() {
 				name:        "mapb",
 				description: "Get the previous page of locations",
 				callback:    commandMapb,
+			},
+			"explore": {
+				name:        "explore",
+				description: "Get the pokemons in the area. E.g explore <area_name>",
+				callback:    commandExplore,
 			},
 			"exit": {
 				name:        "exit",
