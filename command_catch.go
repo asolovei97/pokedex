@@ -24,6 +24,7 @@ func commandCatch(cfg *Config, value string) error {
 	if chanceToCatch < catchThreshold {
 		fmt.Printf("%s was caught!\n", value)
 		cfg.pokedex[value] = pokemon
+		fmt.Println("You may now inspect it with the inspect command.")
 	} else {
 		fmt.Printf("%s escaped!\n", value)
 	}
